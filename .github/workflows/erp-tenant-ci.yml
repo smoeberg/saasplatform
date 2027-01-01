@@ -141,7 +141,6 @@ jobs:
       - name: Install cert-manager
         run: |
           kubectl create namespace cert-manager
-          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml
           helm repo add jetstack https://charts.jetstack.io
           helm repo update
           helm upgrade --install cert-manager jetstack/cert-manager \
@@ -312,7 +311,7 @@ jobs:
           echo "✅ Undeploy test passed"
 
       - name: Test migration with rollback
-        if: always() && (inputs.test-level == '3' || inputs.test-level == '')
+        if: success() && (inputs.test-level == '3' || inputs.test-level == '')
         env:
           KUBECONFIG: /etc/rancher/k3s/k3s.yaml
           CHART_DIR: ./Helm/erp-tenant
@@ -321,7 +320,8 @@ jobs:
           TENANT_DOMAIN: tenants.example.com
         run: |
           # Deploy med version 23.0.1
-          cat > /tmp/saasplatform-values/tenant-migration-test.yaml << 'EOF'
+          mkdir -p "$VALUES_DIR"
+          cat > "$VALUES_DIR/tenant-migration-test.yaml" << 'EOF'
           instance: "migration-test"
           domain: "migration-test.tenants.example.com"
           suspended: false
