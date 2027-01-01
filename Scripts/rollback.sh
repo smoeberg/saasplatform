@@ -87,7 +87,7 @@ latest_local_dump() {
     fi
   done < <(find "$DUMP_DIR" -maxdepth 1 -type f -name "$NAMESPACE-pre-migration-*.sql.gz" -print0 2>/dev/null)
 
-  printf '%s\\n' "$latest"
+  printf '%s\n' "$latest"
 }
 
 # ---- Step 1: Find snapshot ----
