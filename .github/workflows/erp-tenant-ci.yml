@@ -14,8 +14,7 @@ on:
   pull_request:
     paths:
       - 'Helm/erp-tenant/**'
-      - 'Scripts/lib.sh'
-      - 'Scripts/deploy.sh'
+      - 'Scripts/**'
       - '.github/workflows/erp-tenant-ci.yml'
   workflow_dispatch:
     inputs:
