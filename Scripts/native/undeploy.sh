@@ -15,7 +15,6 @@ fi
 
 # Standard paths
 USER_HOME="/home/$INSTANCE"
-APACHE_SITES_AVAILABLE="/etc/apache2/sites-available"
 APACHE_SITES_ENABLED="/etc/apache2/sites-enabled"
 PHP_FPM_POOL_DIR="/etc/php/8.2/fpm/pool.d"
 CHROOT_BASE="/var/www/chroot"
@@ -32,7 +31,6 @@ fail() {
 
 # Deaktiver Apache vhost
 log "Deaktiverer Apache vhost"
-VHOST_FILE="$APACHE_SITES_AVAILABLE/${INSTANCE}.conf"
 
 if [[ -L "$APACHE_SITES_ENABLED/${INSTANCE}.conf" ]]; then
   a2dissite "$INSTANCE.conf"
@@ -57,7 +55,7 @@ log "Sletter Unix-bruger"
 if id "$INSTANCE" &>/dev/null; then
   # Stop alle bruger processer
   pkill -u "$INSTANCE" 2>/dev/null || true
-  
+
   # Slet bruger
   if userdel -r "$INSTANCE" 2>/dev/null; then
     log "Bruger $INSTANCE slettet"
@@ -101,13 +99,13 @@ rm -f "/var/log/php8.2-fpm-$INSTANCE.log"
 # Slet database (hvis den findes)
 if [[ -n "${SELLYOURSAAS_DB_NAME:-}" ]]; then
   log "Sletter database: ${SELLYOURSAAS_DB_NAME}"
-  
+
   sudo mysql -u root -p"${SELLYOURSAAS_DB_ROOT_PASSWORD:-}" <<EOF
 DROP DATABASE IF EXISTS ${SELLYOURSAAS_DB_NAME};
 DROP USER IF EXISTS '${INSTANCE}_dbuser'@'localhost';
 FLUSH PRIVILEGES;
 EOF
-  
+
   log "Database slettet"
 fi
 

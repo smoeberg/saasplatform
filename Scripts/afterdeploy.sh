@@ -15,9 +15,9 @@ kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -
 # Opret DB-secrets som SealedSecret
 log "info" "Opretter DB-secrets"
 create_sealed_secret "tenant-db" "$NAMESPACE" \
-  username=$(openssl rand -hex 16) \
-  password=$(openssl rand -hex 32) \
-  root_password=$(openssl rand -hex 32)
+  "username=$(openssl rand -hex 16)" \
+  "password=$(openssl rand -hex 32)" \
+  "root_password=$(openssl rand -hex 32)"
 
 log "info" "Korer helm upgrade --install for $RELEASE i $NAMESPACE"
 helm upgrade --install "$RELEASE" "$CHART_DIR" \

@@ -14,8 +14,7 @@ on:
   pull_request:
     paths:
       - 'Helm/erp-tenant/**'
-      - 'Scripts/lib.sh'
-      - 'Scripts/deploy.sh'
+      - 'Scripts/**'
       - '.github/workflows/erp-tenant-ci.yml'
   workflow_dispatch:
     inputs:
@@ -37,28 +36,17 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
-      - name: Install chart-testing
-        run: |
-          # Install ctl (chart-testing) incl. bundled lintconf/chart_schema
-          curl -sSfL https://github.com/helm/chart-testing/releases/latest/download/chart-testing_3.14.0_linux_amd64.tar.gz -o /tmp/ct.tgz
-          sudo tar xzf /tmp/ct.tgz -C /usr/local
-
       - name: Lint Helm chart
         run: |
           cd Helm/erp-tenant
-          ct lint --lint-conf /usr/local/etc/lintconf.yaml --chart-yaml-schema /usr/local/etc/chart_schema.yaml --validate-maintainers=false
+          helm lint .
 
-      - name: Test Helm chart installation (dry-run)
+      - name: Render Helm chart (default, suspended and custom values)
         run: |
           cd Helm/erp-tenant
-          # Test med default values
-          helm install erp-tenant-test . --dry-run --debug
-          
-          # Test med suspended=true
-          helm install erp-tenant-test . --dry-run --debug --set suspended=true
-          
-          # Test med custom values
-          helm install erp-tenant-test . --dry-run --debug \
+          helm template erp-tenant-test .
+          helm template erp-tenant-test . --set suspended=true
+          helm template erp-tenant-test . \
             --set instance=test-123 \
             --set domain=test-123.example.com \
             --set image.tag=23.0.2
@@ -81,7 +69,7 @@ jobs:
         run: |
           find Scripts -name "*.sh" -type f | while read script; do
             echo "Linting: $script"
-            shellcheck "$script" || echo "⚠️  Found issues in $script"
+            shellcheck -x -P Scripts "$script"
           done
 
   unit-test-scripts:
@@ -131,6 +119,10 @@ jobs:
     timeout-minutes: 45
     needs: [lint-helm, lint-scripts, unit-test-scripts]
     if: inputs.test-level == '3' || inputs.test-level == ''
+    env:
+      STATUS_DIR: /tmp/saasplatform-status
+      VALUES_DIR: /tmp/saasplatform-values
+      DUMP_DIR: /tmp/saasplatform-dumps
     
     steps:
       - name: Checkout
@@ -153,7 +145,6 @@ jobs:
       - name: Install cert-manager
         run: |
           kubectl create namespace cert-manager
-          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml
           helm repo add jetstack https://charts.jetstack.io
           helm repo update
           helm upgrade --install cert-manager jetstack/cert-manager \
@@ -206,7 +197,7 @@ jobs:
 
       - name: Test deploy
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -252,7 +243,7 @@ jobs:
 
       - name: Test suspend
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -278,7 +269,7 @@ jobs:
 
       - name: Test unsuspend
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -304,7 +295,7 @@ jobs:
 
       - name: Test undeploy
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -324,16 +315,17 @@ jobs:
           echo "✅ Undeploy test passed"
 
       - name: Test migration with rollback
-        if: always() && (inputs.test-level == '3' || inputs.test-level == '')
+        if: success() && (inputs.test-level == '3' || inputs.test-level == '')
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
           TENANT_DOMAIN: tenants.example.com
         run: |
           # Deploy med version 23.0.1
-          cat > /tmp/saasplatform-values/tenant-migration-test.yaml << 'EOF'
+          mkdir -p "$VALUES_DIR"
+          cat > "$VALUES_DIR/tenant-migration-test.yaml" << 'EOF'
           instance: "migration-test"
           domain: "migration-test.tenants.example.com"
           suspended: false

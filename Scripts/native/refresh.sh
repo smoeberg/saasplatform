@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # refresh.sh - SellYourSaaS native refresh action
-# Genindlser config og restarter services for en tenant
+# Genindlæser config og restarter services for en tenant
 
 set -euo pipefail
 
@@ -14,9 +14,7 @@ if [[ ! "$INSTANCE" =~ ^[a-z0-9-]+$ ]]; then
 fi
 
 # Standard paths
-USER_HOME="/home/$INSTANCE"
 APACHE_SITES_AVAILABLE="/etc/apache2/sites-available"
-APACHE_SITES_ENABLED="/etc/apache2/sites-enabled"
 PHP_FPM_POOL_DIR="/etc/php/8.2/fpm/pool.d"
 
 # Logging
@@ -34,28 +32,28 @@ if ! id "$INSTANCE" &>/dev/null; then
   fail "Bruger $INSTANCE findes ikke"
 fi
 
-# Genindls Apache vhost
-log "Genindlser Apache vhost"
+# Genindlæs Apache vhost
+log "Genindlæser Apache vhost"
 VHOST_FILE="$APACHE_SITES_AVAILABLE/${INSTANCE}.conf"
 
 if [[ -f "$VHOST_FILE" ]]; then
   # Deaktiver og genaktiver vhost
   a2dissite "$INSTANCE.conf" 2>/dev/null || true
   a2ensite "$INSTANCE.conf"
-  log "Vhost genindlst"
+  log "Vhost genindlæst"
 else
   fail "Vhost findes ikke"
 fi
 
-# Genindls PHP-FPM pool
-log "Genindlser PHP-FPM pool"
+# Genindlæs PHP-FPM pool
+log "Genindlæser PHP-FPM pool"
 FPM_POOL_FILE="$PHP_FPM_POOL_DIR/${INSTANCE}.conf"
 
 if [[ -f "$FPM_POOL_FILE" ]]; then
   # Deaktiver og genaktiver pool
   mv "$FPM_POOL_FILE" "${FPM_POOL_FILE}.refresh"
   mv "${FPM_POOL_FILE}.refresh" "$FPM_POOL_FILE"
-  log "FPM pool genindlst"
+  log "FPM pool genindlæst"
 else
   fail "FPM pool findes ikke"
 fi
@@ -76,5 +74,5 @@ else
   log "Healthz check: Advarsel"
 fi
 
-log "Refresh fuldfrt for $INSTANCE"
+log "Refresh fuldført for $INSTANCE"
 exit 0

@@ -187,7 +187,14 @@ if [[ $FAILED -eq 0 ]]; then
     # Opdater alle remaining tenants
     REMAINING_TENANTS=()
     for ns in "${FILTERED_TENANTS[@]}"; do
-      if [[ ! " ${CANARY_TENANTS[@]} " =~ " ${ns} " ]]; then
+      is_canary=false
+      for canary_ns in "${CANARY_TENANTS[@]}"; do
+        if [[ "$canary_ns" == "$ns" ]]; then
+          is_canary=true
+          break
+        fi
+      done
+      if [[ "$is_canary" == false ]]; then
         REMAINING_TENANTS+=("$ns")
       fi
     done

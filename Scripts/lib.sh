@@ -293,13 +293,19 @@ create_sealed_secret() {
   fi
   
   # Opret klartekst secret
-  local temp_file=$(mktemp)
-  kubectl create secret generic "$name" -n "$namespace" \
-    $(for lit in "${literals[@]}"; do echo -n "--from-literal=$lit "; done) \
+  local temp_file
+  temp_file=$(mktemp)
+  local -a secret_args=()
+  for lit in "${literals[@]}"; do
+    secret_args+=("--from-literal=$lit")
+  done
+
+  kubectl create secret generic "$name" -n "$namespace" "${secret_args[@]}" \
     --dry-run=client -o yaml > "$temp_file"
   
   # Konverter til SealedSecret
-  local sealed_file=$(mktemp)
+  local sealed_file
+  sealed_file=$(mktemp)
   kubeseal --cert "$KUBESEAL_CERT" --format yaml < "$temp_file" > "$sealed_file"
   
   # Apply SealedSecret
@@ -322,7 +328,8 @@ resolve_namespace() {
 check_migration_required() {
   # Tjek om den nye version kraever DB-migrering
   local new_version="$1"
-  local current_version=$(helm get values "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null | jq -r '.image.tag // ""' || echo "")
+  local current_version
+  current_version=$(helm get values "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null | jq -r '.image.tag // ""' || echo "")
   
   if [[ "$new_version" == "$current_version" ]]; then
     return 1  # Ingen migrering nodvendig
@@ -330,10 +337,11 @@ check_migration_required() {
   
   # Tjek om versionerne indikerer en migrering
   # (Dolibarr major/minor version aendring)
-  local new_major=$(echo "$new_version" | cut -d. -f1)
-  local new_minor=$(echo "$new_version" | cut -d. -f2)
-  local current_major=$(echo "$current_version" | cut -d. -f1)
-  local current_minor=$(echo "$current_version" | cut -d. -f2)
+  local new_major new_minor current_major current_minor
+  new_major=$(echo "$new_version" | cut -d. -f1)
+  new_minor=$(echo "$new_version" | cut -d. -f2)
+  current_major=$(echo "$current_version" | cut -d. -f1)
+  current_minor=$(echo "$current_version" | cut -d. -f2)
   
   if [[ "$new_major" != "$current_major" || "$new_minor" != "$current_minor" ]]; then
     return 0  # Migrering nodvendig
@@ -345,7 +353,6 @@ check_migration_required() {
 get_pre_migration_snapshot() {
   # Hent seneste pre-migration snapshot for denne tenant
   local ns="$1"
-  local prefix="pre-migration-backups/${ns}/pre-migration"
   
   if [[ -z "$S3_ENDPOINT" || -z "$S3_BUCKET" ]]; then
     echo ""

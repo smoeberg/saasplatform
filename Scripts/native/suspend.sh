@@ -22,11 +22,6 @@ log() {
   echo "[$(date -Is)] [suspend] [$INSTANCE] $*"
 }
 
-fail() {
-  log "ERROR: $*"
-  exit 1
-}
-
 # Deaktiver Apache vhost
 log "Deaktiverer Apache vhost"
 VHOST_FILE="$APACHE_SITES_ENABLED/${INSTANCE}.conf"

@@ -21,6 +21,21 @@ if [[ -n "$TARGET_SNAPSHOT" ]]; then
   log "info" "Target snapshot: ${TARGET_SNAPSHOT}"
 fi
 
+# Find the newest matching local dump without parsing command output.
+latest_local_dump() {
+  local pattern="$1"
+  local candidate
+  local latest=""
+
+  while IFS= read -r -d '' candidate; do
+    if [[ -z "$latest" || "$candidate" -nt "$latest" ]]; then
+      latest="$candidate"
+    fi
+  done < <(find "$DUMP_DIR" -maxdepth 1 -type f -name "$pattern" -print0 2>/dev/null)
+
+  printf '%s' "$latest"
+}
+
 # ---- Step 1: Find backup-filer ----
 DB_SNAPSHOT=""
 DOC_SNAPSHOT=""
@@ -35,7 +50,7 @@ else
     # For S3: find seneste pre-migration snapshot
     # Brug S3 API eller lokal cache
     # For nu: brug seneste lokal dump
-    DB_SNAPSHOT=$(ls -t "${DUMP_DIR}/${NAMESPACE}-pre-migration-*.sql.gz" 2>/dev/null | head -1 || echo "")
+    DB_SNAPSHOT=$(latest_local_dump "${NAMESPACE}-pre-migration-*.sql.gz")
     DB_SNAPSHOT=$(basename "$DB_SNAPSHOT" .sql.gz 2>/dev/null || echo "")
     
     # For Velero: find seneste backup for denne tenant
@@ -49,7 +64,7 @@ else
     log "info" "Fundet documents snapshot: ${DOC_SNAPSHOT}"
   else
     # Brug lokal dump
-    DB_SNAPSHOT=$(ls -t "${DUMP_DIR}/${NAMESPACE}-*.sql.gz" 2>/dev/null | head -1 || echo "")
+    DB_SNAPSHOT=$(latest_local_dump "${NAMESPACE}-*.sql.gz")
     DB_SNAPSHOT=$(basename "$DB_SNAPSHOT" .sql.gz 2>/dev/null || echo "")
     
     if [[ -z "$DB_SNAPSHOT" ]]; then
@@ -98,17 +113,20 @@ kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -
 # ---- Step 5: Opret DB-secrets (nye credentials) ----
 log "info" "Opretter DB-secrets"
 create_sealed_secret "tenant-db" "$NAMESPACE" \
-  username=$(openssl rand -hex 16) \
-  password=$(openssl rand -hex 32) \
-  root_password=$(openssl rand -hex 32)
+  "username=$(openssl rand -hex 16)" \
+  "password=$(openssl rand -hex 32)" \
+  "root_password=$(openssl rand -hex 32)"
 
 # ---- Step 6: Deploy med suspended=true (pods stoppet) ----
 log "info" "Deployer med suspended=true (pods stoppet)..."
 
 # Opdater values-fil med suspended=true
-yq eval '.suspended = true' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if yq eval '.suspended = true' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null; then
+  mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
+else
+  rm -f "${VALUES_FILE}.tmp"
   log "warn" "Kunne ikke saette suspended flag - fortsaetter alligevel"
-}
+fi
 
 helm upgrade --install "$RELEASE" "$CHART_DIR" \
   --namespace "$NAMESPACE" --create-namespace \
@@ -123,7 +141,9 @@ log "info" "Namespace og resources oprettet (suspended)"
 log "info" "Venter pa DB-pod..."
 
 DB_POD=""
-for i in $(seq 1 12); do
+attempt=0
+while (( attempt < 12 )); do
+  ((attempt += 1))
   DB_POD=$(kubectl get pod -n "$NAMESPACE" -l app.kubernetes.io/component=db \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
   if [[ -n "$DB_POD" && "$(kubectl get pod -n "$NAMESPACE" "$DB_POD" -o jsonpath='{.status.phase}' 2>/dev/null)" == "Running" ]]; then
@@ -169,7 +189,7 @@ if [[ -n "$S3_ENDPOINT" && -n "$S3_BUCKET" ]]; then
     DB_DUMP_FILE="${DUMP_DIR}/${NAMESPACE}-${DB_SNAPSHOT}.sql.gz"
     if [[ ! -f "$DB_DUMP_FILE" || ! -s "$DB_DUMP_FILE" ]]; then
       # Prov alle dump-filer for denne tenant
-      DB_DUMP_FILE=$(ls "${DUMP_DIR}/${NAMESPACE}-*.sql.gz" 2>/dev/null | head -1 || echo "")
+      DB_DUMP_FILE=$(latest_local_dump "${NAMESPACE}-*.sql.gz")
       if [[ -z "$DB_DUMP_FILE" || ! -f "$DB_DUMP_FILE" ]]; then
         fail "Kunne ikke finde DB-dump (S3: ${S3_DB_PATH}, Lokal: ${DUMP_DIR}/${NAMESPACE}-*.sql.gz)"
       fi
@@ -180,7 +200,7 @@ else
   # Brug lokal dump
   DB_DUMP_FILE="${DUMP_DIR}/${NAMESPACE}-${DB_SNAPSHOT}.sql.gz"
   if [[ ! -f "$DB_DUMP_FILE" ]]; then
-    DB_DUMP_FILE=$(ls "${DUMP_DIR}/${NAMESPACE}-*.sql.gz" 2>/dev/null | head -1 || echo "")
+    DB_DUMP_FILE=$(latest_local_dump "${NAMESPACE}-*.sql.gz")
     if [[ ! -f "$DB_DUMP_FILE" ]]; then
       fail "Kunne ikke finde lokal DB-dump"
     fi
@@ -196,8 +216,10 @@ if kubectl cp "$DB_DUMP_FILE" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/n
   log "info" "Dump kopieret til pod"
   
   # Indlaes dump
+  # The command substitution must execute inside the remote container.
+  # shellcheck disable=SC2016
   if kubectl exec -n "$NAMESPACE" "$DB_POD" -- \
-    sh -c 'gunzip -c /tmp/dump.sql.gz | mysql -u root -p"$(< /var/run/secrets/tenant-db/root_password)"'; then
+    sh -c 'gunzip -c /tmp/dump.sql.gz | mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"'; then
     log "info" "? DB-dump indlaest"
   else
     log "err" "Kunne ikke indlaese DB-dump"
@@ -208,8 +230,10 @@ if kubectl cp "$DB_DUMP_FILE" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/n
         sh -c "gunzip -c /tmp/dump.sql.gz | mysql -u root -p'${ROOT_PASSWORD}'" || {
         log "err" "Kunne ikke indlaese DB-dump med base64 password"
         # Fallback: pipe direkte til pod
+        # Keep password lookup inside the remote container shell.
+        # shellcheck disable=SC2016
         gunzip -c "$DB_DUMP_FILE" | kubectl exec -i -n "$NAMESPACE" "$DB_POD" -- \
-          sh -c 'mysql -u root -p"$(< /var/run/secrets/tenant-db/root_password)' || \
+          sh -c 'mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"' || \
           fail "Alle metoder til indlaesning af DB-dump fejlede"
       }
     else
@@ -219,8 +243,10 @@ if kubectl cp "$DB_DUMP_FILE" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/n
 else
   # Fallback: pipe direkte til pod
   log "info" "Brugere fallback: pipe direkte til pod"
+  # Keep password lookup inside the remote container shell.
+  # shellcheck disable=SC2016
   gunzip -c "$DB_DUMP_FILE" | kubectl exec -i -n "$NAMESPACE" "$DB_POD" -- \
-    sh -c 'mysql -u root -p"$(< /var/run/secrets/tenant-db/root_password)' || {
+    sh -c 'mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"' || {
     ROOT_PASSWORD=$(kubectl get secret tenant-db -n "$NAMESPACE" -o jsonpath='{.data.root_password}' | base64 -d 2>/dev/null || echo "")
     if [[ -n "$ROOT_PASSWORD" ]]; then
       gunzip -c "$DB_DUMP_FILE" | kubectl exec -i -n "$NAMESPACE" "$DB_POD" -- \
