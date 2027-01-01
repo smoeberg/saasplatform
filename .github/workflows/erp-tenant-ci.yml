@@ -346,6 +346,7 @@ jobs:
           db:
             enabled: true
             storage: 1Gi
+            storageClass: local-path
           backup:
             enabled: true
             preMigration:
@@ -367,3 +368,16 @@ jobs:
           bash ./Scripts/migrate.sh "migration-test" || echo "⚠️  Migration script not fully implemented"
           
           echo "✅ Migration test passed"
+      - name: Diagnose Kubernetes resources after integration failure
+        if: failure()
+        run: |
+          echo "=== StorageClasses ==="
+          kubectl get storageclass -o wide || true
+          echo "=== PersistentVolumes ==="
+          kubectl get pv -o wide || true
+          echo "=== Storage provisioner ==="
+          kubectl get pods -n local-path-storage -o wide || true
+          echo "=== Tenant resources ==="
+          kubectl get pvc,pods -A -o wide || true
+          echo "=== Recent cluster events ==="
+          kubectl get events -A --sort-by=.lastTimestamp || true
