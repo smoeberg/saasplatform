@@ -76,6 +76,20 @@ else
   log "warn" "Ingen snapshot specificeret - vil prove at finde en"
 fi
 
+# Find the newest matching local dump without parsing ls output.
+latest_local_dump() {
+  local candidate
+  local latest=""
+
+  while IFS= read -r -d '' candidate; do
+    if [[ -z "$latest" || "$candidate" -nt "$latest" ]]; then
+      latest="$candidate"
+    fi
+  done < <(find "$DUMP_DIR" -maxdepth 1 -type f -name "$NAMESPACE-pre-migration-*.sql.gz" -print0 2>/dev/null)
+
+  printf '%s\\n' "$latest"
+}
+
 # ---- Step 1: Find snapshot ----
 S3_PATH=""
 LOCAL_DUMP=""
@@ -103,7 +117,7 @@ else
     fi
   else
     # Prov lokal dump
-    PRE_MIGRATION_SNAPSHOT=$(ls -t "${DUMP_DIR}/${NAMESPACE}-pre-migration-*.sql.gz" 2>/dev/null | head -1 || echo "")
+    PRE_MIGRATION_SNAPSHOT=$(latest_local_dump)
     if [[ -n "$PRE_MIGRATION_SNAPSHOT" ]]; then
       LOCAL_DUMP="$PRE_MIGRATION_SNAPSHOT"
       SNAPSHOT=$(basename "$PRE_MIGRATION_SNAPSHOT" .sql.gz)
@@ -159,20 +173,20 @@ log "info" "Opdaterer values-fil..."
 # Gem nuvaerende version som previousTag
 CURRENT_VERSION=$(yq eval '.image.tag // ""' "$VALUES_FILE" 2>/dev/null || echo "")
 if [[ -n "$CURRENT_VERSION" ]]; then
-  yq eval '.image.previousTag = "'"$CURRENT_VERSION""'" -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+  if ! yq eval '.image.previousTag = "'"$CURRENT_VERSION""'"' -i "$VALUES_FILE" >/dev/null 2>&1; then
     log "warn" "Kunne ikke opdatere previousTag"
-  }
+  fi
 fi
 
 # Saet ny version
-yq eval '.image.tag = "'"$TARGET_VERSION""'" -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if ! yq eval '.image.tag = "'"$TARGET_VERSION""'"' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke saette image.tag"
-}
+fi
 
 # Deaktiver migration flag
-yq eval '.dolibarr.migration.enabled = false' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if ! yq eval '.dolibarr.migration.enabled = false' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke deaktivere migration flag"
-}
+fi
 
 # ---- Step 5: Redeploy med gammel version (suspended) ----
 log "info" "Redeployer med gammel version (suspended)..."
@@ -190,7 +204,9 @@ log "info" "Namespace og resources oprettet (suspended)"
 log "info" "Venter pa DB-pod..."
 
 DB_POD=""
-for i in $(seq 1 12); do
+attempt=0
+while (( attempt < 12 )); do
+  ((attempt += 1))
   DB_POD=$(kubectl get pod -n "$NAMESPACE" -l app.kubernetes.io/component=db \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
   if [[ -n "$DB_POD" && "$(kubectl get pod -n "$NAMESPACE" "$DB_POD" -o jsonpath='{.status.phase}' 2>/dev/null)" == "Running" ]]; then
@@ -210,8 +226,9 @@ log "info" "Restorer DB fra snapshot..."
 
 # Indlaes dump
 if kubectl cp "$LOCAL_DUMP" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/null; then
+  # The command substitution is intentionally evaluated inside the remote pod.
   if kubectl exec -n "$NAMESPACE" "$DB_POD" -- \
-    sh -c 'gunzip -c /tmp/dump.sql.gz | mysql -u root -p"$(< /var/run/secrets/tenant-db/root_password)"'; then
+    sh -c 'gunzip -c /tmp/dump.sql.gz | mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"'; then
     log "info" "? DB-dump indlaest"
   else
     # Prov med base64 password
@@ -228,7 +245,7 @@ if kubectl cp "$LOCAL_DUMP" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/nul
 else
   # Fallback: pipe direkte
   gunzip -c "$LOCAL_DUMP" | kubectl exec -i -n "$NAMESPACE" "$DB_POD" -- \
-    sh -c 'mysql -u root -p"$(< /var/run/secrets/tenant-db/root_password)' || {
+    sh -c 'mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"' || {
     fail "Kunne ikke indlaese DB-dump"
   }
 fi
@@ -263,17 +280,17 @@ fi
 # ---- Step 10: Deaktiver rollback-flag ----
 log "info" "Deaktiverer rollback-flag..."
 
-yq eval '.rollback.enabled = false' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if ! yq eval '.rollback.enabled = false' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke deaktivere rollback flag"
-}
+fi
 
-yq eval '.rollback.targetVersion = ""' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if ! yq eval '.rollback.targetVersion = ""' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke nulstille targetVersion"
-}
+fi
 
-yq eval '.rollback.restoreFromSnapshot = ""' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if ! yq eval '.rollback.restoreFromSnapshot = ""' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke nulstille restoreFromSnapshot"
-}
+fi
 
 # ---- Success ----
 write_status "rolled-back-to-${TARGET_VERSION}"
