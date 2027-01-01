@@ -114,9 +114,11 @@ log "info" "Opdaterer values med pre-migration snapshot..."
 if ! yq eval '.dolibarr.migration.preMigrationSnapshot = "'"$SNAPSHOT_TAG""'" -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null; then
   log "warn" "Kunne ikke opdatere preMigrationSnapshot med yq - prover manuel metode"
   # Manuel fallback
-  echo "dolibarr:" >> "${VALUES_FILE}.tmp"
-  echo "  migration:" >> "${VALUES_FILE}.tmp"
-  echo "    preMigrationSnapshot: \"$SNAPSHOT_TAG\"" >> "${VALUES_FILE}.tmp"
+  {
+    echo "dolibarr:"
+    echo "  migration:"
+    echo "    preMigrationSnapshot: \"$SNAPSHOT_TAG\""
+  } >> "${VALUES_FILE}.tmp"
   cat "$VALUES_FILE" | grep -v "preMigrationSnapshot" >> "${VALUES_FILE}.tmp" 2>/dev/null || true
   mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
 else
@@ -124,14 +126,20 @@ else
 fi
 
 # Gem tidligere image-tag for rollback
-yq eval '.image.previousTag = "'"$CURRENT_VERSION""'" -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if CURRENT_VERSION="$CURRENT_VERSION" yq eval '.image.previousTag = strenv(CURRENT_VERSION)' "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null; then
+  mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
+else
+  rm -f "${VALUES_FILE}.tmp"
   log "warn" "Kunne ikke opdatere previousTag"
-}
+fi
 
 # Marker migrering som aktiv
-yq eval '.dolibarr.migration.enabled = true' -i "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null && mv "${VALUES_FILE}.tmp" "$VALUES_FILE" || {
+if yq eval '.dolibarr.migration.enabled = true' "$VALUES_FILE" > "${VALUES_FILE}.tmp" 2>/dev/null; then
+  mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
+else
+  rm -f "${VALUES_FILE}.tmp"
   log "warn" "Kunne ikke aktivere migration flag"
-}
+fi
 
 # ---- Step 3: Opdater image til ny version ----
 log "info" "Opdaterer image til ny version: ${NEW_VERSION}"
