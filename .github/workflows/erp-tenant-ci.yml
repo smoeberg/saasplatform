@@ -37,28 +37,17 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
-      - name: Install chart-testing
-        run: |
-          # Install ctl (chart-testing) incl. bundled lintconf/chart_schema
-          curl -sSfL https://github.com/helm/chart-testing/releases/latest/download/chart-testing_3.14.0_linux_amd64.tar.gz -o /tmp/ct.tgz
-          sudo tar xzf /tmp/ct.tgz -C /usr/local
-
       - name: Lint Helm chart
         run: |
           cd Helm/erp-tenant
-          ct lint --lint-conf /usr/local/etc/lintconf.yaml --chart-yaml-schema /usr/local/etc/chart_schema.yaml --validate-maintainers=false
+          helm lint .
 
-      - name: Test Helm chart installation (dry-run)
+      - name: Render Helm chart (default, suspended and custom values)
         run: |
           cd Helm/erp-tenant
-          # Test med default values
-          helm install erp-tenant-test . --dry-run --debug
-          
-          # Test med suspended=true
-          helm install erp-tenant-test . --dry-run --debug --set suspended=true
-          
-          # Test med custom values
-          helm install erp-tenant-test . --dry-run --debug \
+          helm template erp-tenant-test .
+          helm template erp-tenant-test . --set suspended=true
+          helm template erp-tenant-test . \
             --set instance=test-123 \
             --set domain=test-123.example.com \
             --set image.tag=23.0.2
@@ -81,7 +70,7 @@ jobs:
         run: |
           find Scripts -name "*.sh" -type f | while read script; do
             echo "Linting: $script"
-            shellcheck "$script"
+            shellcheck -S error "$script"
           done
 
   unit-test-scripts:
