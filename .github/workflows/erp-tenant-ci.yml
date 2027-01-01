@@ -134,6 +134,26 @@ jobs:
           k3d-name: erp-tenant-test
           k3s-args: "--disable=traefik@server:*"
 
+      - name: Ensure deterministic local-path storage provisioner
+        run: |
+          if kubectl get storageclass local-path >/dev/null 2>&1; then
+            echo "Using the cluster-provided local-path StorageClass"
+            if kubectl get deployment local-path-provisioner -n kube-system >/dev/null 2>&1; then
+              kubectl rollout status deployment/local-path-provisioner -n kube-system --timeout=180s
+            elif kubectl get deployment local-path-provisioner -n local-path-storage >/dev/null 2>&1; then
+              kubectl rollout status deployment/local-path-provisioner -n local-path-storage --timeout=180s
+            else
+              echo "local-path StorageClass exists but its provisioner deployment is missing"
+              kubectl get storageclass local-path -o yaml
+              kubectl get pods -A -o wide
+              exit 1
+            fi
+          else
+            kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.31/deploy/local-path-storage.yaml
+            kubectl rollout status deployment/local-path-provisioner -n local-path-storage --timeout=180s
+          fi
+          kubectl get storageclass local-path
+
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
@@ -181,6 +201,7 @@ jobs:
           db:
             enabled: true
             storage: 1Gi
+            storageClass: local-path
           backup:
             enabled: false
             s3Enabled: false
@@ -339,6 +360,7 @@ jobs:
           db:
             enabled: true
             storage: 1Gi
+            storageClass: local-path
           backup:
             enabled: true
             preMigration:
@@ -360,3 +382,16 @@ jobs:
           bash ./Scripts/migrate.sh "migration-test" || echo "⚠️  Migration script not fully implemented"
           
           echo "✅ Migration test passed"
+      - name: Diagnose Kubernetes resources after integration failure
+        if: failure()
+        run: |
+          echo "=== StorageClasses ==="
+          kubectl get storageclass -o wide || true
+          echo "=== PersistentVolumes ==="
+          kubectl get pv -o wide || true
+          echo "=== Storage provisioner ==="
+          kubectl get pods -n local-path-storage -o wide || true
+          echo "=== Tenant resources ==="
+          kubectl get pvc,pods -A -o wide || true
+          echo "=== Recent cluster events ==="
+          kubectl get events -A --sort-by=.lastTimestamp || true
