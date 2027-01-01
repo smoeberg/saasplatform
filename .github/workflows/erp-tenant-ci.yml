@@ -119,6 +119,10 @@ jobs:
     timeout-minutes: 45
     needs: [lint-helm, lint-scripts, unit-test-scripts]
     if: inputs.test-level == '3' || inputs.test-level == ''
+    env:
+      STATUS_DIR: /tmp/saasplatform-status
+      VALUES_DIR: /tmp/saasplatform-values
+      DUMP_DIR: /tmp/saasplatform-dumps
     
     steps:
       - name: Checkout
