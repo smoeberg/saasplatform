@@ -173,13 +173,13 @@ log "info" "Opdaterer values-fil..."
 # Gem nuvaerende version som previousTag
 CURRENT_VERSION=$(yq eval '.image.tag // ""' "$VALUES_FILE" 2>/dev/null || echo "")
 if [[ -n "$CURRENT_VERSION" ]]; then
-  if ! yq eval '.image.previousTag = "'"$CURRENT_VERSION""'"' -i "$VALUES_FILE" >/dev/null 2>&1; then
+  if ! CURRENT_VERSION="$CURRENT_VERSION" yq eval '.image.previousTag = strenv(CURRENT_VERSION)' -i "$VALUES_FILE" >/dev/null 2>&1; then
     log "warn" "Kunne ikke opdatere previousTag"
   fi
 fi
 
 # Saet ny version
-if ! yq eval '.image.tag = "'"$TARGET_VERSION""'"' -i "$VALUES_FILE" >/dev/null 2>&1; then
+if ! TARGET_VERSION="$TARGET_VERSION" yq eval '.image.tag = strenv(TARGET_VERSION)' -i "$VALUES_FILE" >/dev/null 2>&1; then
   log "warn" "Kunne ikke saette image.tag"
 fi
 
@@ -227,6 +227,7 @@ log "info" "Restorer DB fra snapshot..."
 # Indlaes dump
 if kubectl cp "$LOCAL_DUMP" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/null; then
   # The command substitution is intentionally evaluated inside the remote pod.
+  # shellcheck disable=SC2016
   if kubectl exec -n "$NAMESPACE" "$DB_POD" -- \
     sh -c 'gunzip -c /tmp/dump.sql.gz | mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"'; then
     log "info" "? DB-dump indlaest"
@@ -244,6 +245,7 @@ if kubectl cp "$LOCAL_DUMP" "${NAMESPACE}/${DB_POD}:/tmp/dump.sql.gz" 2>/dev/nul
   fi
 else
   # Fallback: pipe direkte
+  # shellcheck disable=SC2016
   gunzip -c "$LOCAL_DUMP" | kubectl exec -i -n "$NAMESPACE" "$DB_POD" -- \
     sh -c 'mysql -u root -p"$(cat /var/run/secrets/tenant-db/root_password)"' || {
     fail "Kunne ikke indlaese DB-dump"
