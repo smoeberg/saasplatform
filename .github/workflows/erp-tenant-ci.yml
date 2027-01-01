@@ -134,6 +134,12 @@ jobs:
           k3d-name: erp-tenant-test
           k3s-args: "--disable=traefik@server:*"
 
+      - name: Install deterministic local-path storage provisioner
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.31/deploy/local-path-storage.yaml
+          kubectl rollout status deployment/local-path-provisioner -n local-path-storage --timeout=180s
+          kubectl get storageclass local-path
+
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
@@ -181,6 +187,7 @@ jobs:
           db:
             enabled: true
             storage: 1Gi
+            storageClass: local-path
           backup:
             enabled: false
             s3Enabled: false
