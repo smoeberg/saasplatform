@@ -15,7 +15,6 @@ fi
 
 # Standard paths
 USER_HOME="/home/$INSTANCE"
-APACHE_SITES_AVAILABLE="/etc/apache2/sites-available"
 APACHE_SITES_ENABLED="/etc/apache2/sites-enabled"
 PHP_FPM_POOL_DIR="/etc/php/8.2/fpm/pool.d"
 CHROOT_BASE="/var/www/chroot"
