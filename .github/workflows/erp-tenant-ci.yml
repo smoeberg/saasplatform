@@ -197,7 +197,6 @@ jobs:
 
       - name: Test deploy
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
