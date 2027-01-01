@@ -81,7 +81,7 @@ jobs:
         run: |
           find Scripts -name "*.sh" -type f | while read script; do
             echo "Linting: $script"
-            shellcheck "$script" || echo "⚠️  Found issues in $script"
+            shellcheck "$script"
           done
 
   unit-test-scripts:
@@ -310,7 +310,7 @@ jobs:
           STATUS_DIR: /tmp/saasplatform-status
         run: |
           # Undeploy tenant
-          bash ./Scripts/undeploy.sh "test-123" || true
+          bash ./Scripts/undeploy.sh "test-123"
           
           sleep 5
           
@@ -365,6 +365,6 @@ jobs:
           
           # Simuler migrering til 23.0.2
           export SELLYOURSAAS_VERSION="23.0.2"
-          bash ./Scripts/migrate.sh "migration-test" || echo "⚠️  Migration script not fully implemented"
+          bash ./Scripts/migrate.sh "migration-test"
           
           echo "✅ Migration test passed"
