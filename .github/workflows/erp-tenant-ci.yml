@@ -69,7 +69,7 @@ jobs:
         run: |
           find Scripts -name "*.sh" -type f | while read script; do
             echo "Linting: $script"
-            shellcheck -x "$script"
+            shellcheck -x -P Scripts "$script"
           done
 
   unit-test-scripts:
