@@ -200,7 +200,7 @@ else
   # Brug lokal dump
   DB_DUMP_FILE="${DUMP_DIR}/${NAMESPACE}-${DB_SNAPSHOT}.sql.gz"
   if [[ ! -f "$DB_DUMP_FILE" ]]; then
-    DB_DUMP_FILE=$(ls "${DUMP_DIR}/${NAMESPACE}-*.sql.gz" 2>/dev/null | head -1 || echo "")
+    DB_DUMP_FILE=$(latest_local_dump "${NAMESPACE}-*.sql.gz")
     if [[ ! -f "$DB_DUMP_FILE" ]]; then
       fail "Kunne ikke finde lokal DB-dump"
     fi
