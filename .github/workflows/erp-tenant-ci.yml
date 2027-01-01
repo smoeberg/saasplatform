@@ -197,6 +197,7 @@ jobs:
 
       - name: Test deploy
         env:
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -242,7 +243,7 @@ jobs:
 
       - name: Test suspend
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -268,7 +269,7 @@ jobs:
 
       - name: Test unsuspend
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -294,7 +295,7 @@ jobs:
 
       - name: Test undeploy
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
@@ -316,7 +317,7 @@ jobs:
       - name: Test migration with rollback
         if: success() && (inputs.test-level == '3' || inputs.test-level == '')
         env:
-          KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          KUBECONFIG: /home/runner/.kube/config
           CHART_DIR: ./Helm/erp-tenant
           VALUES_DIR: /tmp/saasplatform-values
           STATUS_DIR: /tmp/saasplatform-status
