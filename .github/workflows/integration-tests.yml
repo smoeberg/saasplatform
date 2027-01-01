@@ -1,15 +1,16 @@
 name: integration-tests
 
 on:
+  pull_request:
   schedule:
     # Nightly at 02:00 UTC
     - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       test-level:
-        description: 'Test level (1=protocol, 2=integration)'
+        description: 'Integration test level (1 or 2 runs the integration suite)'
         required: true
-        default: '2'
+        default: '1'
 
 jobs:
   integration-test:
@@ -22,6 +23,8 @@ jobs:
 
       - name: Setup k3d
         uses: nolar/setup-k3d-k3s@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           k3d-name: saas-integration-test
           k3s-args: "--disable=traefik@server:*"
@@ -44,12 +47,11 @@ jobs:
 
       - name: Install cert-manager
         run: |
-          kubectl create namespace cert-manager
-          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml
           helm repo add jetstack https://charts.jetstack.io
           helm repo update
           helm upgrade --install cert-manager jetstack/cert-manager \
             --namespace cert-manager \
+            --create-namespace \
             --version v1.14.4 \
             --set installCRDs=true
 
@@ -58,7 +60,7 @@ jobs:
           kubectl apply -f https://github.com/bitnami-labs/sealed-secrets/releases/download/v0.22.0/controller.yaml
 
       - name: Run integration tests (niveau 2)
-        if: inputs.test-level == '2' || inputs.test-level == ''
+        if: inputs.test-level == '2' || inputs.test-level == '1' || inputs.test-level == ''
         env:
           S3_ENDPOINT: "http://localhost:9000"
           S3_BUCKET: "saasplatform-backups"
@@ -69,12 +71,6 @@ jobs:
           sleep 10
           bash ./CI/run-tests.sh
 
-      - name: Run protocol tests (niveau 1)
-        if: inputs.test-level == '1'
-        run: |
-          # Kør kun protokol-tests (uden k3d)
-          # For nu: kør det samme som integration-test
-          bash ./CI/run-tests.sh || true
 
   canary-test:
     needs: integration-test
@@ -87,6 +83,8 @@ jobs:
 
       - name: Setup k3d
         uses: nolar/setup-k3d-k3s@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           k3d-name: saas-canary-test
           k3s-args: "--disable=traefik@server:*"
@@ -109,12 +107,11 @@ jobs:
 
       - name: Install cert-manager
         run: |
-          kubectl create namespace cert-manager
-          kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml
           helm repo add jetstack https://charts.jetstack.io
           helm repo update
           helm upgrade --install cert-manager jetstack/cert-manager \
             --namespace cert-manager \
+            --create-namespace \
             --version v1.14.4 \
             --set installCRDs=true
 
@@ -137,7 +134,7 @@ jobs:
             export SELLYOURSAAS_INSTANCE_NAME="canary-test-${i}"
             export SELLYOURSAAS_DOLIBARRINSTANCE_URL="https://canary-test-${i}.kunder.saasplatform.test"
             export SELLYOURSAAS_VERSION="23.0.1"
-            bash ./Scripts/deploy.sh "canary-test-${i}" || true
+            bash ./Scripts/deploy.sh "canary-test-${i}"
           done
           
           sleep 30
@@ -150,7 +147,7 @@ jobs:
           # Verificer canary-rollout
           # Tjek at 1 tenant er opdateret til 23.0.2
           UPDATED_COUNT=$(kubectl get pods -A -o json | \
-            jq -r '[.items[] | select(.metadata.labels.app == "dolibarr") | .metadata.labels["pod-template-hash"]] | length' || echo 0)
+            jq -r '[.items[] | select(.metadata.labels.app == "dolibarr") | .metadata.labels["pod-template-hash"]] | length')
           
           if [[ $UPDATED_COUNT -ge 1 ]]; then
             echo "✓ Canary-rollout test bestået"
@@ -170,6 +167,8 @@ jobs:
 
       - name: Setup k3d
         uses: nolar/setup-k3d-k3s@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           k3d-name: saas-backup-test
 
@@ -196,7 +195,7 @@ jobs:
             --snapshot-location-config region=us-east-1 \
             --secret-file ./Infrastructure/velero/velero-credentials \
             --namespace velero \
-            --wait || true
+            --wait
 
       - name: Setup S3 mock (adobe/s3mock)
         run: |
@@ -212,7 +211,7 @@ jobs:
           export SELLYOURSAAS_INSTANCE_NAME="backup-test-1"
           export SELLYOURSAAS_DOLIBARRINSTANCE_URL="https://backup-test-1.kunder.saasplatform.test"
           export SELLYOURSAAS_VERSION="23.0.1"
-          bash ./Scripts/deploy.sh "backup-test-1" || true
+          bash ./Scripts/deploy.sh "backup-test-1"
           
           sleep 15
           
@@ -220,7 +219,7 @@ jobs:
           velero backup create test-backup \
             --include-namespaces tenant-backup-test-1 \
             --wait \
-            --timeout 5m || true
+            --timeout 5m
           
           # Verificer backup
           velero backup get test-backup
@@ -231,18 +230,18 @@ jobs:
       - name: Test restore
         run: |
           # Slet tenant
-          bash ./Scripts/undeploy.sh "backup-test-1" || true
+          bash ./Scripts/undeploy.sh "backup-test-1"
           
           sleep 5
           
           # Restore
           velero restore create --from-backup test-backup \
             --wait \
-            --timeout 10m || true
+            --timeout 10m
           
           # Verificer restore
           velero restore get test-backup-*
           
           # Tjek at tenant kører
           sleep 10
-          kubectl get pods -n tenant-backup-test-1 || true
+          kubectl get pods -n tenant-backup-test-1
